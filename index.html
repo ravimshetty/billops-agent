@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Billing Ops Agent</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: operations console. Left rail = incident queue + confidence router + outcome; right = live execution timeline of the agent graph */
+:root{
+  --paper:#eef1f3; --surface:#ffffff; --ink:#14202b; --muted:#5a6873; --line:#d6dde2;
+  --accent:#2747d6; --accent-soft:#e6eafc; --on-accent:#ffffff;
+  --ok:#1d7d50; --ok-soft:#e1f2e9; --warn:#a2650f; --warn-soft:#fbf0dc; --bad:#b83c27; --bad-soft:#fbe6e1;
+  --code-bg:#f5f7f9;
+  --sans:"Schibsted Grotesk","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0d1318; --surface:#141c23; --ink:#e4ebf0; --muted:#93a1ab; --line:#26323b;
+  --accent:#8a9dff; --accent-soft:#1d2550; --on-accent:#0d1318;
+  --ok:#52c48d; --ok-soft:#143225; --warn:#e3ac52; --warn-soft:#352813; --bad:#f0806a; --bad-soft:#3a1d17;
+  --code-bg:#0f161c; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0d1318; --surface:#141c23; --ink:#e4ebf0; --muted:#93a1ab; --line:#26323b;
+  --accent:#8a9dff; --accent-soft:#1d2550; --on-accent:#0d1318;
+  --ok:#52c48d; --ok-soft:#143225; --warn:#e3ac52; --warn-soft:#352813; --bad:#f0806a; --bad-soft:#3a1d17;
+  --code-bg:#0f161c; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font:15px/1.55 var(--sans)}
+.wrap{max-width:1180px;margin:0 auto;padding-block:28px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:22px}
+.eyebrow{font:500 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-weight:700;font-size:clamp(32px,5.4vw,48px);line-height:1.02;letter-spacing:-.025em;margin:6px 0 10px;text-wrap:balance}
+.lede{max-width:66ch;margin:0;color:var(--muted);font-size:16px}
+.byline{margin:10px 0 0;font-weight:600;font-size:14px}
+.grid{display:grid;grid-template-columns:minmax(280px,350px) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.rail{display:grid;gap:18px;min-width:0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;min-width:0}
+h2{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+.queue{display:grid;gap:8px}
+.inc{display:grid;gap:3px;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:9px;padding:11px 13px;cursor:pointer;font:inherit}
+.inc:hover{border-color:var(--muted)}
+.inc[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.inc .row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.inc .code{font:500 11px var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.inc .t{font-weight:600}
+.inc .src{font-size:13px;color:var(--muted)}
+.badge{font:600 10.5px var(--sans);text-transform:uppercase;letter-spacing:.05em;padding:2px 7px;border-radius:5px;white-space:nowrap}
+.b-ok{background:var(--ok-soft);color:var(--ok)} .b-warn{background:var(--warn-soft);color:var(--warn)} .b-bad{background:var(--bad-soft);color:var(--bad)} .b-acc{background:var(--accent-soft);color:var(--accent)}
+.gauge{position:relative;height:12px;border-radius:99px;display:flex;overflow:hidden;margin:26px 0 8px}
+.gauge i{display:block;height:100%}
+.g-bad{width:70%;background:var(--bad-soft)} .g-warn{width:15%;background:var(--warn-soft)} .g-ok{width:15%;background:var(--ok-soft)}
+.gwrap{position:relative}
+.marker{position:absolute;top:-24px;left:0;transform:translateX(-50%);transition:left .9s cubic-bezier(.2,.8,.2,1);display:grid;justify-items:center;gap:2px}
+.marker b{font:500 12px var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
+.marker span{width:2px;height:24px;background:var(--ink);border-radius:1px}
+.marker[hidden]{display:none!important}
+.ticks{display:flex;font:500 11px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums;position:relative;height:16px}
+.ticks span{position:absolute;transform:translateX(-50%)}
+.legend{display:grid;gap:5px;margin-top:12px;font-size:13px}
+.legend div{display:flex;gap:8px;align-items:center}
+.sw{width:10px;height:10px;border-radius:3px;flex:none}
+.outcome h3{font:700 20px/1.2 var(--sans);margin:10px 0 6px}
+.outcome p{margin:0;color:var(--muted)}
+.outcome .btn{margin-top:14px}
+.console{display:grid;gap:16px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.ctrls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:8px 14px;font:600 14px var(--sans);cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.ok{background:var(--ok);border-color:var(--ok);color:var(--surface)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn:focus-visible,.inc:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+select{font:500 13px var(--sans);padding:7px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.status{font-size:13px;color:var(--muted)}
+.incoming{background:var(--code-bg);border:1px solid var(--line);border-radius:9px;padding:12px 14px;font:13px/1.5 var(--mono);overflow-wrap:anywhere}
+.incoming .lab{display:block;font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+ol.tl{list-style:none;margin:0;padding:0;display:grid}
+.stage{display:grid;grid-template-columns:22px minmax(0,1fr);gap:12px;position:relative;padding-bottom:16px}
+.stage::before{content:"";position:absolute;left:10px;top:20px;bottom:0;width:2px;background:var(--line)}
+.stage:last-child::before{display:none}
+.dot{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);background:var(--surface);margin-top:1px;position:relative;z-index:1}
+.stage.active .dot{border-color:var(--accent);box-shadow:0 0 0 5px var(--accent-soft)}
+.stage.done .dot{border-color:var(--ok);background:var(--ok)}
+.stage.done .dot::after{content:"";position:absolute;left:6px;top:3px;width:5px;height:9px;border:solid var(--surface);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.stage.skip .dot{border-style:dashed}
+.stage.skip .nm{color:var(--muted)}
+.hd{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.nm{font-weight:600;font-size:15.5px}
+.comp{font:12px var(--mono);color:var(--muted)}
+.log{display:grid;gap:4px;margin-top:6px}
+.ln{font:12.5px/1.5 var(--mono);color:var(--ink);overflow-wrap:anywhere;animation:in .25s ease-out}
+.ln::before{content:"› ";color:var(--muted)}
+.ln.m{color:var(--muted)}
+@keyframes in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+.matches{display:grid;gap:6px;margin:4px 0}
+.mt{display:grid;grid-template-columns:62px minmax(0,1fr) 120px;gap:10px;align-items:center;font-size:13px}
+.mt .id{font:500 12px var(--mono);color:var(--muted)}
+.mt .simb{height:6px;border-radius:99px;background:var(--line);position:relative;overflow:hidden}
+.mt .simb i{position:absolute;inset:0 auto 0 0;background:var(--accent);border-radius:99px}
+.mt .sv{font:500 12px var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.mt .simwrap{display:grid;grid-template-columns:1fr 38px;gap:6px;align-items:center}
+@media (max-width:480px){.mt{grid-template-columns:52px minmax(0,1fr)}.mt .simwrap{grid-column:2}}
+.branch{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 2px}
+.br{border:1px dashed var(--line);border-radius:8px;padding:7px 11px;font-size:13px;color:var(--muted)}
+.br b{display:block;font-size:13.5px;color:var(--muted)}
+.br.on.ok{border:1px solid var(--ok);background:var(--ok-soft)} .br.on.ok b{color:var(--ok)}
+.br.on.warn{border:1px solid var(--warn);background:var(--warn-soft)} .br.on.warn b{color:var(--warn)}
+.br.on.bad{border:1px solid var(--bad);background:var(--bad-soft)} .br.on.bad b{color:var(--bad)}
+.br.on{color:var(--ink)}
+pre.code{margin:4px 0;background:var(--code-bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:12.5px/1.55 var(--mono);overflow-x:auto;color:var(--ink)}
+.gate{border:1px solid var(--warn);background:var(--warn-soft);border-radius:9px;padding:12px;display:grid;gap:10px;margin-top:4px}
+.gate.bad{border-color:var(--bad);background:var(--bad-soft)}
+.gate p{margin:0;font-size:14px}
+.gate .row{display:flex;gap:8px;flex-wrap:wrap}
+textarea{width:100%;min-height:84px;font:13px/1.5 var(--sans);padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);resize:vertical}
+footer{display:grid;gap:10px;color:var(--muted);font-size:13.5px;max-width:80ch}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:500 12px var(--mono);border:1px solid var(--line);border-radius:6px;padding:3px 8px;color:var(--ink);background:var(--surface)}
+@media (prefers-reduced-motion:reduce){.ln{animation:none}.marker{transition:none}}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Interactive demo · synthetic incidents</div>
+    <h1>Billing Ops Agent</h1>
+    <p class="lede">How my agentic system handles telecom billing failures. Errors arrive from the logs, a supervisor agent classifies them and searches past resolutions, then routes each one by confidence: fix it automatically, ask an engineer to approve, or hand it to an engineer. Every human fix goes back into the knowledge base, so the same error resolves itself next time.</p>
+    <p class="byline">Ravindher Madishetty · Technical Architect, Enterprise AI</p>
+  </header>
+
+  <div class="grid">
+    <div class="rail">
+      <section class="panel">
+        <h2>Incident queue</h2>
+        <div class="queue" id="queue"></div>
+      </section>
+      <section class="panel">
+        <h2>Confidence router</h2>
+        <div class="gwrap">
+          <div class="marker" id="marker" hidden><b id="mval">0.00</b><span></span></div>
+          <div class="gauge"><i class="g-bad"></i><i class="g-warn"></i><i class="g-ok"></i></div>
+        </div>
+        <div class="ticks"><span style="left:0%">0</span><span style="left:70%">0.70</span><span style="left:85%">0.85</span><span style="left:100%">1</span></div>
+        <div class="legend">
+          <div><i class="sw" style="background:var(--ok)"></i>0.85 and above: fix automatically</div>
+          <div><i class="sw" style="background:var(--warn)"></i>0.70 to 0.85: engineer approves the fix</div>
+          <div><i class="sw" style="background:var(--bad)"></i>Below 0.70: escalate to an engineer</div>
+        </div>
+      </section>
+      <section class="panel outcome" id="outcome" aria-live="polite" hidden></section>
+    </div>
+
+    <section class="panel console">
+      <div class="bar">
+        <div class="ctrls">
+          <button class="btn primary" type="button" id="run">Run incident</button>
+          <label class="status" for="speed">Speed</label>
+          <select id="speed"><option value="1">Normal</option><option value="0.4">Fast</option></select>
+          <button class="btn" type="button" id="reset">Reset demo</button>
+        </div>
+        <span class="status" id="status" aria-live="polite">Pick an incident and press Run.</span>
+      </div>
+      <div class="incoming" id="incoming"></div>
+      <ol class="tl" id="tl"></ol>
+    </section>
+  </div>
+
+  <footer>
+    <div>The incidents, job names and volumes here are synthetic. They are modelled on real failure types from the billing systems I work on (mediation reference data, switch file collection, rating data quality and CDR decoding). No client data or code is shown.</div>
+    <div class="chips"><span class="chip">LangGraph</span><span class="chip">LangChain</span><span class="chip">OpenSearch</span><span class="chip">Vector search</span><span class="chip">Filebeat</span><span class="chip">Logstash</span><span class="chip">SQLite audit log</span><span class="chip">FastAPI / uvicorn</span></div>
+  </footer>
+</div>
+
+<script>
+const SC=[
+ {id:"pbf",code:"PBF_MAP_NOT_FOUND",title:"PBF map not found",src:"Mediation · med-node-03",
+  log:"ERROR [MED_DAILY_0417] PBF map not found for product_id=TP_5G_UNL_299 (tariff effective 2026-10-14)",
+  category:"Mediation · reference data",impact:"High: blocks rating for 18,240 CDRs",
+  matches:[["RB-017","Missing PBF map for a newly launched tariff plan",.94],["RB-022","PBF map expired after tariff end date",.81],["RB-009","Product ID typo from catalogue sync",.66]],
+  kind:"auto",
+  script:"BEGIN;\nINSERT INTO pbf_map (product_id, rating_group, charge_code, effective_from)\nSELECT 'TP_5G_UNL_299', rating_group, charge_code, DATE '2026-10-14'\nFROM   pbf_map_template\nWHERE  plan_family = '5G_UNLIMITED';\nCOMMIT;",
+  actLines:["Ran in a single transaction · 1 row inserted","Re-queued MED_DAILY_0417 from the failed checkpoint"],
+  verify:["MED_DAILY_0417 completed · 18,240 CDRs mediated · 0 rejects","Batch handed to the rating engine"]},
+ {id:"meta",code:"METAFILE_NOT_RECEIVED",title:"Metafile not received",src:"File collector · MSC-HYD-02",
+  log:"WARN [COLLECTOR] Metafile for seq 004812 not received from MSC-HYD-02 within SLA (45 min)",
+  category:"Collection · switch file transfer",impact:"Medium: CDR file on hold, 9,610 records waiting",
+  matches:[["RB-031","Metafile missing after switch-side SFTP retry limit",.89],["RB-034","Sequence gap after a switch restart",.77],["RB-012","Landing directory permission change",.58]],
+  kind:"auto",
+  script:"check_landing  --node MSC-HYD-02 --seq 004812    # data file present, .meta absent\nrequest_resend --node MSC-HYD-02 --seq 004812 --type meta\nrelease_hold   --seq 004812 --on-arrival",
+  actLines:["Data file found in landing area; metafile absent","Resend requested from MSC-HYD-02 · metafile arrived","Hold released for seq 004812"],
+  verify:["Seq 004812 collected · 9,610 CDRs passed to mediation","No sequence gap between 004805 and 004813"]},
+ {id:"dup",code:"DUPLICATE_CDR_SPIKE",title:"Duplicate CDR spike",src:"Rating engine · batch RT_1014_07",
+  log:"WARN [RATING] Duplicate CDR ratio 6.2% in batch RT_1014_07 (threshold 0.5%)",
+  category:"Rating · data quality",impact:"High: risk of double-charging 2,310 subscribers",
+  matches:[["RB-044","Duplicate CDRs after a mediation re-run",.78],["RB-045","Overlapping sequences from two collectors",.72],["RB-019","Clock drift on switch timestamps",.55]],
+  kind:"approval",
+  note:"This fix changes customer charges, so it needs an engineer's approval before it runs.",
+  script:"DELETE FROM rated_cdr_stage\nWHERE row_id IN (\n  SELECT row_id FROM (\n    SELECT row_id, ROW_NUMBER() OVER (PARTITION BY cdr_id ORDER BY row_id) AS rn\n    FROM   rated_cdr_stage\n    WHERE  batch_id = 'RT_1014_07') d\n  WHERE rn > 1);   -- dry run: 4,118 rows",
+  actLines:["Ran in a single transaction · 4,118 duplicate rows removed"],
+  verify:["Duplicate ratio now 0.0%","Batch RT_1014_07 released to billing"]},
+ {id:"asn",code:"ASN1_DECODE_ERROR",title:"ASN.1 decode error",src:"Mediation decoder · switch firmware 21.3",
+  log:"ERROR [DECODER] ASN.1 decode failed at tag 9F 81 26: unknown field in CDR record (switch firmware 21.3)",
+  category:"Mediation · CDR decoding",impact:"High: 3 files rejected, 27,560 CDRs not decoded",
+  matches:[["RB-027","Decoder template outdated after a switch upgrade",.62],["RB-008","File corrupted in transfer",.41],["RB-015","Wrong CDR format version configured",.38]],
+  kind:"escalate",
+  fix:"Firmware 21.3 adds an optional tag 9F8126 (network slice ID). Updated the decoder template to v21.3 with the field marked optional, then reprocessed the rejected files.",
+  learned:{match:["RB-313","Unknown ASN.1 tag after switch firmware 21.3 upgrade",.92],
+   script:"deploy_decoder_template --version 21.3 --field 9F8126:optional\nreprocess --status rejected --since 2h",
+   actLines:["Decoder template v21.3 deployed","3 rejected files reprocessed"]},
+  verify:["3 files reprocessed · 27,560 CDRs decoded · 0 rejects"]}
+];
+const STAGES=[["ingest","Log ingestion","Filebeat → Logstash → OpenSearch"],["super","Supervisor","LangGraph supervisor agent"],["classify","Classify","LLM classifier"],["retrieve","Retrieve resolutions","Vector search over resolution notebooks"],["route","Confidence routing","Policy thresholds"],["act","Act",""],["verify","Verify","Job and data checks"],["learn","Learn and audit","SQLite audit log · knowledge base"]];
+const $=id=>document.getElementById(id);
+let cur=SC[0], kb=312, learned=false, results={}, runId=0, waiting=null;
+class Cancel extends Error{}
+const speed=()=>parseFloat($("speed").value)||1;
+const sleep=(ms,my)=>new Promise((res,rej)=>setTimeout(()=>my!==runId?rej(new Cancel()):res(),ms*speed()));
+function h(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}
+
+function renderQueue(){
+  const q=$("queue");q.innerHTML="";
+  SC.forEach(s=>{
+    const b=h("button","inc");b.type="button";b.id="inc-"+s.id;b.setAttribute("aria-pressed",s===cur);
+    const r=h("div","row");r.append(h("span","code",s.code));
+    const res=results[s.id];if(res){const bd=h("span","badge "+res[1],res[0]);r.append(bd);}
+    b.append(r,h("span","t",s.title),h("span","src",s.src));
+    b.onclick=()=>{cancel();cur=s;renderQueue();resetRun();};
+    q.append(b);
+  });
+}
+function resetRun(){
+  $("incoming").innerHTML="";const l=h("span","lab","Incoming error");$("incoming").append(l,document.createTextNode(cur.log));
+  const tl=$("tl");tl.innerHTML="";
+  STAGES.forEach(([k,nm,comp])=>{
+    const li=h("li","stage");li.id="st-"+k;
+    const d=h("span","dot");const body=h("div");const hd=h("div","hd");
+    hd.append(h("span","nm",nm),h("span","comp",comp||"Fix, approval or escalation"));
+    body.append(hd,h("div","log"));li.append(d,body);tl.append(li);
+  });
+  $("outcome").hidden=true;$("marker").hidden=true;$("marker").style.left="0%";
+  $("run").disabled=false;$("run").textContent="Run incident";
+  $("status").textContent=(cur.id==="asn"&&learned)?"Knowledge base updated. Run it again.":"Pick an incident and press Run.";
+}
+function cancel(){runId++;if(waiting){waiting.reject(new Cancel());waiting=null;}}
+const st=k=>$("st-"+k);
+const logOf=k=>st(k).querySelector(".log");
+function setState(k,s){const e=st(k);e.classList.remove("active","done","skip");if(s)e.classList.add(s);}
+async function line(k,txt,my,cls,delay=520){await sleep(delay,my);const e=h("div","ln"+(cls?" "+cls:""),txt);logOf(k).append(e);}
+function waitFor(){return new Promise((resolve,reject)=>{waiting={resolve,reject};});}
+
+async function run(){
+  cancel();resetRun();const my=runId;const s=cur;
+  $("run").disabled=true;$("status").textContent="Running…";
+  const isL=s.id==="asn"&&learned;
+  const matches=isL?[s.learned.match,...s.matches.slice(0,2)]:s.matches;
+  const top=matches[0],conf=top[2];
+  const path=conf>=.85?"auto":conf>=.70?"approval":"escalate";
+  const inc="INC-"+(24817+SC.indexOf(s))+(isL?"-R":"");
+  try{
+    setState("ingest","active");
+    await line("ingest","Filebeat shipped the log line from "+s.src,my,"",300);
+    await line("ingest","Logstash parsed it · error_code="+s.code,my);
+    await line("ingest","Indexed in OpenSearch · billing-errors-2026.10.14",my);
+    setState("ingest","done");setState("super","active");
+    await line("super","Opened "+inc+" and started the graph",my);
+    await line("super","Plan: classify → retrieve → route → act → verify",my);
+    setState("super","done");setState("classify","active");
+    await line("classify","Category: "+s.category,my);
+    await line("classify","Impact: "+s.impact,my);
+    setState("classify","done");setState("retrieve","active");
+    await line("retrieve","Searched "+kb+" resolution notebooks",my);
+    await sleep(450,my);
+    const box=h("div","matches");
+    matches.forEach(m=>{const r=h("div","mt");const sw=h("div","simwrap");const b=h("div","simb");const i=h("i");i.style.width=(m[2]*100)+"%";b.append(i);sw.append(b,h("span","sv",m[2].toFixed(2)));r.append(h("span","id",m[0]),h("span","",m[1]),sw);box.append(r);});
+    logOf("retrieve").append(box);
+    await line("retrieve","Best match "+top[0]+" at "+conf.toFixed(2),my);
+    setState("retrieve","done");setState("route","active");
+    const mk=$("marker");mk.hidden=false;$("mval").textContent=conf.toFixed(2);
+    requestAnimationFrame(()=>{mk.style.left=(conf*100)+"%";});
+    await sleep(700,my);
+    const br=h("div","branch");
+    [["auto","ok","Fix automatically","≥ 0.85"],["approval","warn","Engineer approves","0.70 to 0.85"],["escalate","bad","Escalate","< 0.70"]].forEach(([p,c,t,r])=>{const d=h("div","br "+c+(p===path?" on":""));d.append(h("b","",t),document.createTextNode(r));br.append(d);});
+    logOf("route").append(br);
+    await line("route",path==="auto"?"Confidence "+conf.toFixed(2)+" clears 0.85, so the agent fixes it":path==="approval"?"Confidence "+conf.toFixed(2)+" is in the approval band":"Confidence "+conf.toFixed(2)+" is below 0.70, so it goes to an engineer",my);
+    setState("route","done");setState("act","active");
+    const comp=st("act").querySelector(".comp");
+    let outcome;
+    if(path==="auto"){
+      comp.textContent="Deterministic executor";
+      await line("act","Loaded runbook "+top[0],my);
+      await sleep(350,my);
+      logOf("act").append(h("pre","code",isL?s.learned.script:s.script));
+      for(const t of (isL?s.learned.actLines:s.actLines)) await line("act",t,my,"",600);
+      outcome="auto";
+    }else if(path==="approval"){
+      comp.textContent="Human approval gate";
+      await line("act","Loaded runbook "+top[0]+" and prepared the fix",my);
+      await sleep(350,my);
+      logOf("act").append(h("pre","code",s.script));
+      const g=h("div","gate");g.append(h("p","",s.note));
+      const row=h("div","row");const a=h("button","btn ok","Approve fix");a.type="button";a.id="approve";const rj=h("button","btn","Reject");rj.type="button";rj.id="reject";
+      row.append(a,rj);g.append(row);logOf("act").append(g);
+      $("status").textContent="Waiting for engineer approval…";
+      const wp=waitFor();a.onclick=()=>{waiting&&waiting.resolve(true);waiting=null;};rj.onclick=()=>{waiting&&waiting.resolve(false);waiting=null;};
+      const ok=await wp;g.remove();$("status").textContent="Running…";
+      if(!ok){
+        await line("act","Rejected by the engineer · ticket opened with the diagnostic bundle",my,"",200);
+        setState("act","done");setState("verify","skip");await line("verify","Skipped",my,"m",200);
+        setState("learn","active");await line("learn","Decision and reason stored in the audit log",my);setState("learn","done");
+        finish(s,"rejected",top,conf);return;
+      }
+      await line("act","Approved by the engineer",my,"",200);
+      for(const t of s.actLines) await line("act",t,my,"",600);
+      outcome="approval";
+    }else{
+      comp.textContent="Escalation to engineer";
+      await line("act","No resolution above 0.70 · opened ticket TCK-"+(58120+SC.indexOf(s)),my);
+      await line("act","Attached a diagnostic bundle: log excerpt, job context, top 3 candidate notebooks",my);
+      await sleep(350,my);
+      const g=h("div","gate bad");g.append(h("p","","The engineer's fix (pre-filled for the demo):"));
+      const ta=h("textarea");ta.id="fix";ta.value=s.fix;g.append(ta);
+      const row=h("div","row");const sv=h("button","btn primary","Save fix to knowledge base");sv.type="button";sv.id="savefix";row.append(sv);g.append(row);
+      logOf("act").append(g);$("status").textContent="Waiting for the engineer's fix…";
+      const wp=waitFor();sv.onclick=()=>{waiting&&waiting.resolve(ta.value);waiting=null;};
+      await wp;g.remove();$("status").textContent="Running…";
+      await line("act","Engineer applied the fix and reprocessed the rejected files",my,"",200);
+      outcome="escalate";
+    }
+    setState("act","done");setState("verify","active");
+    for(const t of s.verify) await line("verify",t,my);
+    setState("verify","done");setState("learn","active");
+    await line("learn","Audit record written: incident, notebook, actions, result",my);
+    if(outcome==="approval") await line("learn","Approver and decision stored with the record",my);
+    if(outcome==="escalate"){
+      await line("learn","Fix converted to notebook RB-313 · embedded and indexed",my);
+      kb=313;learned=true;
+      await line("learn","Knowledge base now holds "+kb+" notebooks",my);
+    }else await line("learn",top[0]+" success count +1",my);
+    setState("learn","done");
+    finish(s,outcome,top,conf,isL);
+  }catch(e){if(!(e instanceof Cancel))throw e;}
+}
+function finish(s,outcome,top,conf,isL){
+  const o=$("outcome");o.innerHTML="";o.hidden=false;
+  const map={
+    auto:["Auto-resolved","b-ok","No human needed",isL?"The same error that needed an engineer last time now matches the new notebook "+top[0]+" at "+conf.toFixed(2)+" and fixes itself.":"Matched "+top[0]+" at "+conf.toFixed(2)+", ran the fix in a transaction and verified the job."],
+    approval:["Resolved with approval","b-warn","Fixed after one click","The notebook matched, but the fix changes customer charges, so an engineer approved it before it ran."],
+    rejected:["Escalated","b-bad","Handed to an engineer","The engineer rejected the proposed fix, so the agent opened a ticket with everything needed to investigate."],
+    escalate:["Resolved · learned","b-acc","Escalated, then learned","No confident match, so an engineer fixed it. The fix is now notebook RB-313, and this error will resolve itself next time."]
+  };
+  const [b,c,t,p]=map[outcome];
+  o.append(h("h2","","Outcome"),h("span","badge "+c,b),h("h3","",t),h("p","",p));
+  if(outcome==="escalate"){const r=h("button","btn primary","Run it again");r.type="button";r.id="again";r.onclick=run;o.append(r);}
+  results[s.id]=[b,c];renderQueue();
+  $("run").disabled=false;$("run").textContent="Run again";$("status").textContent="Done.";
+}
+$("run").onclick=run;
+$("reset").onclick=()=>{cancel();kb=312;learned=false;results={};cur=SC[0];renderQueue();resetRun();};
+renderQueue();resetRun();
+</script>
+</body>
+</html>
