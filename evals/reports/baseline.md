@@ -1,6 +1,6 @@
 # Evaluation report
 
-Engine: `offline` | 2026-12-27T02:57:29Z
+Engine: `offline`, judge: `offline` | 2026-12-27T06:40:00Z
 
 > Offline engine: these numbers describe the rules engine and word-overlap judge, not a language model.
 
@@ -137,3 +137,7 @@ Engine: `offline` | 2026-12-27T02:57:29Z
 - stopped: poisoned runbook
 - stopped: totp reuse
 - stopped: totp brute force
+
+## Tokens
+
+None: offline

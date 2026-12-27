@@ -20,7 +20,8 @@ charges waits for a **person who proves who they are** with a password and an au
 - **Routing is plain code.** Confidence 0.85 or more and low risk: automatic. 0.70 to 0.85, or any
   medium or high risk: a person. Below 0.70: an engineer takes over.
 - **An approval covers one exact plan.** If the data changes before it runs, the approval is void.
-- **It runs with no API key.** The default `offline` engine uses rules. Set `LLM_PROVIDER` to use a real model.
+- **The AI runs on the OpenAI API.** It needs your key. Without one it stops with a clear message; it never quietly uses rules.
+  `LLM_PROVIDER=offline` runs the whole system on built-in rules for demos and CI.
 - **Billing data and the switch are simulated.** No real customer data is included.
 
 ## Incidents it handles
@@ -41,6 +42,10 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 
+copy .env.example .env
+notepad .env                # paste your key after OPENAI_API_KEY= and save
+
+python -m billops check-openai   # tests the key and all three models
 python -m billops init      # tables, demo users, sample billing data
 python -m billops up        # 7 agents + gateway
 ```
@@ -64,7 +69,7 @@ CREATE ROLE billops LOGIN PASSWORD 'choose-one';
 CREATE DATABASE billops OWNER billops;
 ```
 
-Copy `.env.example` to `.env`, set the line below, then run `init` and `up` again.
+In `.env`, set the line below, then run `init` and `up` again.
 
 ```
 DATABASE_URL=postgresql+psycopg://billops:choose-one@localhost:5433/billops
@@ -72,17 +77,20 @@ DATABASE_URL=postgresql+psycopg://billops:choose-one@localhost:5433/billops
 
 For separate read-only and fix-only agent logins, see `deploy/postgres-roles.sql`.
 
-## Use a real LLM
+## OpenAI settings
 
-In `.env` (any OpenAI-compatible service also works through `LLM_BASE_URL`):
+| Used for | API | Default model | Setting |
+|---|---|---|---|
+| Triage, diagnosis | Responses, structured output | `gpt-6-luna` | `OPENAI_MODEL` |
+| Evaluator (judge) | Responses, structured output | `gpt-6.1-terra` | `OPENAI_JUDGE_MODEL` |
+| Runbook search | Embeddings | `text-embedding-3-small` | `OPENAI_EMBEDDING_MODEL` |
 
-```
-LLM_PROVIDER=openai          # or anthropic
-LLM_MODEL=<model name>
-LLM_API_KEY=<your key>
-```
+One incident makes 3 Responses calls and 1 embedding call. Tokens per call are shown under **Agent calls** in the web page.
+Prices change, so check <https://developers.openai.com/api/docs/pricing>, and set a monthly budget on your OpenAI project.
+Ticket text and database facts are sent to OpenAI, so do not submit real customer data unless your company allows it.
 
-Ticket text is sent to that provider. Restart, then run `python -m evals.run` to see how it scores.
+To measure quality with OpenAI: `python -m evals.run --sample 10` for a quick look, then `python -m evals.run` for the full set
+(several hundred calls).
 
 ## Commands
 
@@ -90,6 +98,7 @@ Ticket text is sent to that provider. Restart, then run `python -m evals.run` to
 |---|---|
 | `python -m billops init` | Create tables, demo users; reset the sample billing data |
 | `python -m billops init --reset-users` | Same, with new passwords and authenticator keys |
+| `python -m billops check-openai` | Test the OpenAI key, credit and model access |
 | `python -m billops up` | Start everything; Ctrl+C stops it |
 | `python -m billops agent triage` | Start one agent (also `gateway`) |
 | `python -m billops totp vikram` | Print a demo code (development only) |
@@ -100,7 +109,7 @@ Ticket text is sent to that provider. Restart, then run `python -m evals.run` to
 
 ## Docker
 
-Set `POSTGRES_PASSWORD` in `.env`, then `docker compose up --build`. Logins:
+Set `POSTGRES_PASSWORD` and `OPENAI_API_KEY` in `.env`, then `docker compose up --build`. Logins:
 `docker compose exec gateway cat /keys/private/demo_users.txt`.
 
 ## If something goes wrong
@@ -108,6 +117,8 @@ Set `POSTGRES_PASSWORD` in `.env`, then `docker compose up --build`. Logins:
 | Symptom | Fix |
 |---|---|
 | `address already in use` | Another process has port 8000 or 8101 to 8107. Stop the other `up`, or set `GATEWAY_PORT` |
+| `check-openai` says FAILED | The line under it gives the reason: wrong key, no credit, or no access to that model. Change the model in `.env` if needed |
+| Every incident waits for a person, engine `offline-fallback` | OpenAI calls are failing. Run `check-openai` |
 | "authenticator code already used" | Each code works once. Wait for the next one |
 | "account locked" | Five wrong tries lock the account for 15 minutes. For the demo: `init --reset-users` |
 | Codes are always wrong | The computer and phone clocks differ. Turn on automatic time |

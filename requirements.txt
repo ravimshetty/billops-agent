@@ -15,5 +15,4 @@ argon2-cffi==25.1.0
 pyotp==2.12.5
 PyYAML==6.0.5
 openai==3.76.1
-anthropic==2.25.0
 pytest==9.2.0

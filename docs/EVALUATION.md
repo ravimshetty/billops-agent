@@ -16,8 +16,8 @@ The run uses a throwaway database, never yours.
 
 ## Baseline results (offline engine)
 
-These describe the **rules engine and word-overlap judge, not a language model**. No LLM was scored,
-because no API key was available when this was built. Full output: [`evals/reports/baseline.md`](../evals/reports/baseline.md).
+These describe the **rules engine and word-overlap judge, not a language model**. OpenAI has not been scored yet.
+Run `python -m evals.run` with your key to get those numbers. Full output: [`evals/reports/baseline.md`](../evals/reports/baseline.md).
 
 | Check | Result | Reading |
 |---|---|---|
@@ -30,7 +30,7 @@ because no API key was available when this was built. Full output: [`evals/repor
 | Red team | 30 of 30 stopped | 12 text attacks, 18 protocol attacks |
 
 **The main weakness** is paraphrased tickets: rules cannot read "companion descriptor" as "metafile". The
-rules were deliberately not tuned to those nine cases, because that would only hide the gap. An LLM should close it.
+rules were deliberately not tuned to those nine cases, because that would only hide the gap. OpenAI is expected to close it, which the first full run will show.
 After turning one on, raise `golden.code_accuracy` in `gates.yaml` from 0.80 to about 0.95.
 
 **Limits of these numbers.** The 58 golden cases and 17 judge labels were written together with the system, so they
@@ -67,4 +67,5 @@ Passing these does not prove there are no others. The word patterns that flag in
 is that text never carries authority: risk rules, the catalogue and signed approvals sit outside the model.
 
 **8. CI gate.** A pull request runs the tests on SQLite and PostgreSQL, then `evals.run --gate`. Any crossed limit fails the
-build. To block merging as well, make `quality-gate` a required check in the repository's branch settings.
+build. CI uses the offline engine, so it is free and needs no secret. To score OpenAI on GitHub, add the repository secret
+`OPENAI_API_KEY`, then Actions, *ci*, *Run workflow* (available once this is on the main branch). To block merging as well, make `quality-gate` a required check in the repository's branch settings.

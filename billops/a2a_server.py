@@ -23,7 +23,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from . import security
+from . import llm, security
 from .catalog import PreconditionFailed
 from .config import settings
 from .schemas import DiagnosisIn, EvaluateIn, ImpactIn, KnowledgeIn, RemediationIn, Ticket, VerifyIn
@@ -36,8 +36,11 @@ IDLE_RELEASE_S = 60.0
 
 def _simple(schema, fn) -> Callable:
     def handler(data: dict):
+        llm.take_usage()
         out = fn(schema.model_validate(data))
-        return S.TASK_STATE_COMPLETED, out if isinstance(out, dict) else out.model_dump()
+        out = out if isinstance(out, dict) else out.model_dump()
+        used = llm.take_usage()
+        return S.TASK_STATE_COMPLETED, {**out, "usage": used} if used else out
     return handler
 
 

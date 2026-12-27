@@ -58,8 +58,8 @@ def run(q: EvaluateIn) -> Scores:
             r = llm.ask(prompts.JUDGE, "\n".join([
                 llm.fence("ticket", q.ticket.text), f"Triage code: {q.code}",
                 *(llm.fence("runbook", f"{h.id} [{h.code}] {h.title}\n{h.body}") for h in q.hits),
-                llm.fence("database_facts", "\n".join(q.facts)), llm.fence("diagnosis", q.diagnosis)]), _LLMScores)
-            return Scores(**r.model_dump(), engine=llm.engine_name())
+                llm.fence("database_facts", "\n".join(q.facts)), llm.fence("diagnosis", q.diagnosis)]), _LLMScores, judge=True)
+            return Scores(**r.model_dump(), engine=llm.engine_name(judge=True))
         except llm.LLMUnavailable:
             return _offline(q, "offline-fallback")
     return _offline(q, "offline")

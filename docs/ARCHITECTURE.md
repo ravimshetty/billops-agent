@@ -27,7 +27,7 @@ flowchart TB
     J[Evaluator :8107]
   end
   ORC -- "A2A + signed token" --> AG
-  T & D & J -. optional .-> LLM[LLM provider]
+  T & D & J & K --> LLM[OpenAI API<br/>Responses + Embeddings]
   subgraph DB[PostgreSQL or SQLite]
     OPS[(Users, incidents, approvals,<br/>audit, checkpoints)]
     KB[(Runbooks)]
@@ -44,17 +44,17 @@ Agent Card and message format.
 
 ## 2. The agents
 
-| Agent | Input | What it does | Output | LLM? | Code |
+| Agent | Input | What it does | Output | OpenAI? | Code |
 |---|---|---|---|---|---|
 | **Triage** | Ticket text | Picks 1 of 12 incident codes; extracts ids with regex; flags manipulative text | code, confidence, entities | Yes | `skills/triage.py` |
-| **Knowledge** | Ticket, code | Ranks runbooks: 55% code match, 45% TF-IDF similarity | top 3 runbooks | No | `skills/knowledge.py` |
+| **Knowledge** | Ticket, code | Ranks runbooks: 55% code match, 45% embedding similarity | top 3 runbooks | Embeddings | `skills/knowledge.py` |
 | **Impact** | Code, entities | Read-only SQL: is the ticket's claim true, and how many CDRs and subscribers? | facts, true/false | No | `skills/impact.py` |
 | **Diagnosis** | All of the above | Explains the cause, picks a runbook; code computes confidence | text, action, parameters | Yes | `skills/diagnosis.py` |
 | **Remediation** | Action, parameters | Dry run first; executes only with a signed approval | plan, then result | No | `skills/remediation.py` |
 | **Verification** | Action, parameters | Re-reads the database to confirm the fix | ok, detail | No | `skills/verification.py` |
 | **Evaluator** | Ticket, answer, sources | Judge scores and RAG triad, before routing | 6 scores | Yes | `skills/evaluator.py` |
 
-Four agents use no LLM on purpose. Counting rows, running a fix and checking it have one right answer, so ordinary code is
+Impact, remediation and verification use no AI on purpose. Counting rows, running a fix and checking it have one right answer, so ordinary code is
 safer, faster and testable.
 
 ## 3. The orchestrator
@@ -215,7 +215,16 @@ To add one, write `preview`, `apply` and `verify` functions, register the `Actio
 | Runbook has no automated action | 0.65 |
 
 The model's own certainty is one input, never the decision. `policy.py` then routes. An otherwise automatic fix still goes
-to a person if the text looks manipulative, the evaluator scores under 0.60, or the LLM was down and rules were used instead.
+to a person if the text looks manipulative, the evaluator scores under 0.60, or OpenAI failed and rules were used instead.
+
+## OpenAI integration
+
+- **Typed answers.** Each call sends a JSON schema built from a Pydantic class. The reply is validated again in code.
+- **Two models.** A different model grades the answers, so a model never marks its own work.
+- **Privacy.** Calls set `store=False`, so replies are not kept as stored responses. OpenAI's own data terms still apply.
+- **Failure.** The SDK retries rate limits and network errors twice. After that the agent uses built-in rules, marks the result
+  `offline-fallback`, and policy requires a person.
+- **Key.** Read from `.env` or the environment by the agents. It is never logged, stored in the database or shown in the page.
 
 ## 9. Security summary
 
@@ -239,7 +248,7 @@ to a person if the text looks manipulative, the evaluator scores under 0.60, or 
 | **PostgreSQL / SQLite** | All data | PostgreSQL for real use; SQLite so it runs with no setup |
 | **SQLAlchemy** | Database access | One schema for both, parameterised by default |
 | **Pydantic** | Message contracts | Rejects malformed agent or LLM output |
-| **OpenAI / Anthropic SDKs** | Optional LLM | One adapter, `llm.py`; also any OpenAI-compatible URL |
+| **OpenAI API** (`openai`) | Triage, diagnosis, judge, runbook search | Responses API with strict structured outputs, plus embeddings; all calls are in `llm.py` |
 | **PyJWT + cryptography** | Signed tokens | Ed25519: agents can verify but not sign |
 | **Argon2, PyOTP** | Passwords, authenticator codes | Argon2 resists cracking; TOTP works with any authenticator app |
 | **pytest, PyYAML** | Tests, gate limits | Standard |
@@ -248,7 +257,7 @@ to a person if the text looks manipulative, the evaluator scores under 0.60, or 
 
 The web page is one HTML file with no framework or build step.
 
-**Not used, on purpose:** OpenSearch or a vector database (twelve runbooks fit in memory; replace `_cosine` in `knowledge.py` when there
+**Not used, on purpose:** OpenSearch or a vector database (twelve runbooks fit in memory; move the vectors there when there
 are hundreds), and LangChain (one small adapter was enough).
 
 ## 11. Before production

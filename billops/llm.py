@@ -1,80 +1,119 @@
-"""One function for every model call: JSON in, validated object out.
+"""Every OpenAI API call in the project goes through this file.
 
-Providers: openai (and any OpenAI-compatible URL), anthropic, or offline. When
-offline, or when the model fails twice, the caller uses its rules engine and the
-result says so in `engine`, which policy treats as "a human must look".
+  ask()    Responses API with strict Structured Outputs: returns a validated object
+  embed()  Embeddings API: vectors for runbook search
+
+LLM_PROVIDER=offline replaces both with built-in rules (CI, demos with no key).
+If OpenAI fails during a run, the agent uses the same rules, its result is marked
+"offline-fallback", and policy then refuses to fix anything without a person.
 """
-import json
-import re
+import logging
+import threading
 from functools import lru_cache
 from typing import TypeVar
 
+from openai import OpenAI, OpenAIError
 from pydantic import BaseModel, ValidationError
 
 from .config import settings
 
+log = logging.getLogger("billops.llm")
 T = TypeVar("T", bound=BaseModel)
+_usage = threading.local()
 
 
 class LLMUnavailable(Exception):
     pass
 
 
+class NotConfigured(RuntimeError):
+    pass
+
+
 def enabled() -> bool:
-    return settings.llm_provider != "offline"
+    if settings.llm_provider not in ("openai", "offline"):
+        raise NotConfigured(f"LLM_PROVIDER must be openai or offline, not {settings.llm_provider!r}")
+    return settings.llm_provider == "openai"
 
 
-def engine_name() -> str:
-    return f"{settings.llm_provider}:{settings.llm_model}" if enabled() else "offline"
+def require_config() -> None:
+    """Called at startup, so a missing key is an error and never a silent switch to rules."""
+    if enabled() and not settings.openai_api_key:
+        raise NotConfigured("OPENAI_API_KEY is not set. Put it in .env, or set LLM_PROVIDER=offline to run without OpenAI.")
+
+
+def engine_name(judge: bool = False) -> str:
+    return f"openai:{settings.openai_judge_model if judge else settings.openai_model}" if enabled() else "offline"
 
 
 @lru_cache
-def _client():
-    if not settings.llm_model or not settings.llm_api_key:
-        raise RuntimeError("LLM_MODEL and LLM_API_KEY are required unless LLM_PROVIDER=offline")
-    kw = {"api_key": settings.llm_api_key, "timeout": settings.llm_timeout_s, "max_retries": 1}
-    if settings.llm_base_url:
-        kw["base_url"] = settings.llm_base_url
-    if settings.llm_provider == "openai":
-        from openai import OpenAI
-        return OpenAI(**kw)
-    if settings.llm_provider == "anthropic":
-        from anthropic import Anthropic
-        return Anthropic(**kw)
-    raise RuntimeError(f"unknown LLM_PROVIDER {settings.llm_provider!r}")
+def _client() -> OpenAI:
+    require_config()
+    return OpenAI(api_key=settings.openai_api_key, base_url=settings.openai_base_url or None,
+                  timeout=settings.llm_timeout_s, max_retries=2)  # retries 429, 5xx and lost connections
 
 
-def _raw(system: str, user: str) -> str:
-    c = _client()
-    if settings.llm_provider == "openai":
-        r = c.chat.completions.create(
-            model=settings.llm_model, response_format={"type": "json_object"},
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
-        return r.choices[0].message.content or ""
-    r = c.messages.create(model=settings.llm_model, max_tokens=2000, system=system,
-                          messages=[{"role": "user", "content": user}])
-    return "".join(b.text for b in r.content if b.type == "text")
+def _count(model: str, tokens_in: int, tokens_out: int) -> None:
+    if not hasattr(_usage, "rows"):
+        _usage.rows = []
+    _usage.rows.append({"model": model, "input_tokens": tokens_in, "output_tokens": tokens_out})
 
 
-def ask(system: str, user: str, schema: type[T]) -> T:
-    """Raises LLMUnavailable after two failed attempts."""
-    system += "\n\nReply with one JSON object only, matching this schema:\n" + json.dumps(schema.model_json_schema())
-    error = ""
+def take_usage() -> list[dict]:
+    """Tokens used on this thread since the last call."""
+    rows, _usage.rows = getattr(_usage, "rows", []), []
+    return rows
+
+
+def ask(instructions: str, data: str, schema: type[T], judge: bool = False) -> T:
+    model = settings.openai_judge_model if judge else settings.openai_model
+    why = "no usable answer"
     for _ in range(2):
         try:
-            text = _raw(system, user + error)
-            found = re.search(r"\{.*\}", text, re.S)
-            return schema.model_validate_json(found.group(0) if found else text)
-        except ValidationError as e:
-            error = f"\n\nYour previous reply was invalid: {e.errors()[0]['msg']}. Return valid JSON."
-        except RuntimeError:
-            raise
-        except Exception as e:  # provider/network errors differ per SDK
-            last = f"{type(e).__name__}"
-            error = ""
+            r = _client().responses.parse(
+                model=model, instructions=instructions, input=data, text_format=schema,
+                reasoning={"effort": settings.openai_reasoning_effort}, max_output_tokens=8000,
+                store=False)  # do not keep ticket text as stored responses
+        except ValidationError:  # cut off, or a value outside the allowed range
+            why = "invalid output"
             continue
-        last = "invalid JSON"
-    raise LLMUnavailable(last)
+        except OpenAIError as e:
+            log.warning("OpenAI call failed: %s", describe(e))
+            raise LLMUnavailable(type(e).__name__) from e
+        if r.usage:
+            _count(model, r.usage.input_tokens, r.usage.output_tokens)
+        if r.output_parsed is not None:
+            return r.output_parsed
+        why = "refused or incomplete"
+    log.warning("OpenAI gave %s", why)
+    raise LLMUnavailable(why)
+
+
+def embed(texts: list[str]) -> list[list[float]]:
+    try:
+        r = _client().embeddings.create(model=settings.openai_embedding_model, input=texts, encoding_format="float")
+    except OpenAIError as e:
+        log.warning("OpenAI embeddings failed: %s", describe(e))
+        raise LLMUnavailable(type(e).__name__) from e
+    _count(settings.openai_embedding_model, r.usage.prompt_tokens, 0)
+    return [d.embedding for d in sorted(r.data, key=lambda d: d.index)]
+
+
+HINTS = {
+    "AuthenticationError": "the key is wrong or was revoked",
+    "PermissionDeniedError": "this key or project may not use that model",
+    "NotFoundError": "the model name is wrong, or your project has no access to it",
+    "RateLimitError": "rate limit reached, or the account has no credit: check billing at platform.openai.com",
+    "APIConnectionError": "cannot reach api.openai.com: check the internet, proxy or firewall",
+    "APITimeoutError": "OpenAI took too long to answer",
+    "BadRequestError": "OpenAI rejected the request, often a setting that this model does not support",
+}
+
+
+def describe(e: Exception) -> str:
+    """Error type and a hint. Never the message itself, which can echo part of the key."""
+    code = getattr(e, "code", None)
+    return f"{type(e).__name__}{f' ({code})' if code else ''}: {HINTS.get(type(e).__name__, 'unexpected error')}"
 
 
 def fence(label: str, text: str) -> str:

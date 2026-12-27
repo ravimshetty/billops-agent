@@ -104,7 +104,7 @@ async function detail(){const i=await api('incidents/'+open);
   if(staff()&&i.status==='failed')out.push(card('Run failed',el('button',{className:'main',on:tryit(async()=>{await api('incidents/'+i.id+'/retry',{});render()})},'Retry from last checkpoint')));
   if(i.scores)out.push(card('Evaluator scores',el('table',{},...['accuracy','relevance','safety','context_relevance','answer_relevance','groundedness'].map(k=>
     el('tr',{},el('td',{},nice(k)),el('td',{},i.scores[k].toFixed(2)))))));
-  out.push(card('Agent calls (A2A)',...i.a2a_calls.map(c=>el('details',{},el('summary',{},el('b',{},c.agent+' '),status(c.state),el('span',{className:'mute'},'  '+c.ms+' ms')),
+  out.push(card('Agent calls (A2A)',...i.a2a_calls.map(c=>el('details',{},el('summary',{},el('b',{},c.agent+' '),status(c.state),el('span',{className:'mute'},'  '+c.ms+' ms'+(c.response.usage?' · '+c.response.usage.reduce((n,u)=>n+u.input_tokens+u.output_tokens,0)+' tokens':''))),
     el('p',{className:'mute'},'task '+c.task_id),el('pre',{},'request '+JSON.stringify(c.request,null,1)+'\n\nresponse '+JSON.stringify(c.response,null,1))))));
   out.push(card('Audit trail',el('ol',{},...i.audit.map(a=>el('li',{},el('b',{},nice(a.event)),' by '+a.actor,el('br'),el('small',{className:'mute'},a.at.replace('T',' ').slice(0,19)+' UTC'))))));
   if(i.status==='running')schedule();
@@ -135,7 +135,7 @@ async function experiments(){const x=await api('experiments'),k=Object.keys(x.ar
     ...k.map(n=>el('tr',{},el('td',{},nice(n)),el('td',{},String(x.arms.A[n])),el('td',{},String(x.arms.B[n]))))))]}
 
 async function system(){const[a,v]=await Promise.all([api('agents'),api('audit/verify')]);
-  return[el('h1',{},'System'),card('Audit chain',el('p',{},el('span',{className:'st '+(v.intact?'pass':'fail')},v.intact?'intact':'broken'),' · '+v.entries+' entries')),
+  return[el('h1',{},'System'),card('AI engine',el('p',{},me.llm==='offline'?'Offline rules. OpenAI is not used.':me.llm)),card('Audit chain',el('p',{},el('span',{className:'st '+(v.intact?'pass':'fail')},v.intact?'intact':'broken'),' · '+v.entries+' entries')),
     ...a.map(x=>card(x.name,el('p',{},el('span',{className:'st '+(x.up?'pass':'fail')},x.up?'up':'down'),el('span',{className:'mute'},' '+x.url)),el('p',{className:'mute'},x.description)))]}
 
 function schedule(force){clearTimeout(timer);timer=setTimeout(async()=>{if(open&&me){await render();if(force)schedule()}},900)}

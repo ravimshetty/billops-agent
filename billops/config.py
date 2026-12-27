@@ -26,10 +26,13 @@ class Settings(BaseSettings):
     remediation_database_url: str = ""  # may change billing tables, nothing else
     secrets_dir: Path = ROOT / ".secrets"
 
-    llm_provider: str = "offline"  # offline | openai | anthropic
-    llm_model: str = ""
-    llm_api_key: str = ""
-    llm_base_url: str = ""
+    llm_provider: str = "openai"  # openai | offline
+    openai_api_key: str = ""
+    openai_model: str = "gpt-6-luna"           # triage and diagnosis
+    openai_judge_model: str = "gpt-6.1-terra"  # a different model grades the answers
+    openai_embedding_model: str = "text-embedding-3-small"
+    openai_reasoning_effort: str = "low"
+    openai_base_url: str = ""  # only for a proxy or gateway that supports the Responses API
     llm_timeout_s: float = 45
 
     auto_threshold: float = 0.85

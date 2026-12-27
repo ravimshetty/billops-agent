@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from . import experiments, security
+from . import experiments, llm, security
 from .a2a_client import AgentClient
 from .config import AGENT_PORTS, settings
 from .db import (A2ACall, Approval, AuditLog, Execution, Incident, ReviewItem, Runbook, User, audit, new_id, session,
@@ -125,7 +125,7 @@ def logout(response: Response):
 
 @app.get("/api/me")
 def me(u: User = Anyone):
-    return {"username": u.username, "role": u.role, "env": settings.billops_env, "llm": settings.llm_provider}
+    return {"username": u.username, "role": u.role, "env": settings.billops_env, "llm": llm.engine_name()}
 
 
 # ---------------------------------------------------------------- incidents

@@ -5,7 +5,7 @@ the id must be one that was retrieved, the action comes from the runbook, the
 parameters come from regex-extracted entities, and confidence is computed from
 evidence rather than taken from the model.
 """
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from .. import llm, prompts
 from ..catalog import ACTIONS
@@ -14,7 +14,7 @@ from ..schemas import Diagnosis, DiagnosisIn
 
 class _LLMDiagnosis(BaseModel):
     runbook_id: str | None
-    text: str = Field(min_length=10, max_length=1500)
+    text: str
 
 
 def _offline(q: DiagnosisIn) -> tuple[str | None, str]:
@@ -37,7 +37,7 @@ def run(q: DiagnosisIn) -> Diagnosis:
                 llm.fence("ticket", q.ticket.text), f"Triage code: {q.triage.code}",
                 *(llm.fence("runbook", f"id: {h.id}\ncode: {h.code}\ntitle: {h.title}\n{h.body}") for h in q.hits),
                 llm.fence("database_facts", "\n".join(q.impact.facts))]), _LLMDiagnosis)
-            rid, text = r.runbook_id, r.text
+            rid, text = r.runbook_id, r.text[:1500]
         except llm.LLMUnavailable:
             (rid, text), engine = _offline(q), "offline-fallback"
     else:

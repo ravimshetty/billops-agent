@@ -5,10 +5,10 @@ x-env: &env
   DATABASE_URL: postgresql+psycopg://billops:${POSTGRES_PASSWORD:?set it in .env}@db:5432/billops
   AGENT_URL_TEMPLATE: http://{name}:{port}
   AGENT_BIND_HOST: 0.0.0.0
-  LLM_PROVIDER: ${LLM_PROVIDER:-offline}
-  LLM_MODEL: ${LLM_MODEL:-}
-  LLM_API_KEY: ${LLM_API_KEY:-}
-  LLM_BASE_URL: ${LLM_BASE_URL:-}
+  LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+  OPENAI_JUDGE_MODEL: ${OPENAI_JUDGE_MODEL:-gpt-6.1-terra}
   BILLOPS_ENV: ${BILLOPS_ENV:-dev}
 x-agent: &agent
   build: .

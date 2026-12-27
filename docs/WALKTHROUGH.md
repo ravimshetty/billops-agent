@@ -3,6 +3,12 @@
 Each step says what you do, what happens inside, and which code does it. Set up first with the
 [README quick start](../README.md#quick-start-windows-powershell).
 
+## Step 0. Connect OpenAI: `python -m billops check-openai`
+
+Sends one tiny request to each of the three models. Three `ok` lines mean the key, credit and model access work.
+
+The confidence values and wording below are from the offline engine. With OpenAI they will differ a little.
+
 ## Step 1. Create the data: `python -m billops init`
 
 `seed.py` creates a signing key pair in `.secrets`, all tables, 12 runbooks and 4 users with random passwords, then loads billing
@@ -28,11 +34,11 @@ Log in as `asha`, **New incident**, choose the sample, submit.
 | # | Inside | You see |
 |---|---|---|
 | 1 | Gateway saves the incident, assigns prompt A or B, starts the graph | Status *running* |
-| 2 | **Triage** finds `PBF_MAP_NOT_FOUND`, product `TP_5G_UNL_299`, job `MED_DAILY_0417` | Agent calls: triage |
-| 3 | **Knowledge** ranks runbooks; `RB-017` is first. At the same time **impact** confirms the map is missing and 18,240 CDRs wait | knowledge, impact |
-| 4 | **Diagnosis** explains, chooses `RB-017`, confidence 0.99 | Diagnosis card |
+| 2 | **Triage** (OpenAI) finds `PBF_MAP_NOT_FOUND`, product `TP_5G_UNL_299`, job `MED_DAILY_0417` | Agent calls: triage |
+| 3 | **Knowledge** (OpenAI embeddings) ranks runbooks; `RB-017` is first. At the same time **impact** confirms the map is missing and 18,240 CDRs wait | knowledge, impact |
+| 4 | **Diagnosis** (OpenAI) explains, chooses `RB-017`, confidence 0.99 | Diagnosis card |
 | 5 | **Remediation** does a dry run and replies `AUTH_REQUIRED` with a plan | Proposed change, SQL |
-| 6 | **Evaluator** scores the answer | Evaluator scores |
+| 6 | **Evaluator** (a second OpenAI model) scores the answer | Evaluator scores |
 | 7 | **Policy**: low risk and confidence of at least 0.85, so automatic | Routing: auto |
 | 8 | Gateway signs a token marked `auto`. Remediation checks that the action really is low risk, then runs it | remediation: completed |
 | 9 | **Verification** reads the tables again | Status *resolved* |
@@ -107,7 +113,7 @@ With a duplicate-CDR incident awaiting approval, press Ctrl+C and run `up` again
 
 ## Step 10. Run the 8 checks: `python -m evals.run --gate`
 
-Takes under a minute offline. [EVALUATION.md](EVALUATION.md) explains the output.
+Under a minute offline. With OpenAI it makes several hundred calls and takes much longer; use `--sample 10` first. [EVALUATION.md](EVALUATION.md) explains the output.
 
 ## Start again
 

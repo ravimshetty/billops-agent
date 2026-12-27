@@ -19,7 +19,7 @@ from .env import submit  # must come before other billops imports
 
 from billops import experiments, llm, prompts, seed
 from billops.config import settings
-from billops.db import ReviewItem, now, session
+from billops.db import A2ACall, ReviewItem, now, session
 from billops.graph import variant_for
 from billops.schemas import EvaluateIn, KnowledgeIn, Scores, Ticket
 from billops.skills import evaluator, knowledge
@@ -89,9 +89,12 @@ def _prefer(a, b):
     def ask(x, y):
         return llm.ask(prompts.PAIRWISE, "\n".join([
             llm.fence("ticket", a["ticket"]["description"]), llm.fence("database_facts", "\n".join(a["impact"]["facts"])),
-            llm.fence("X", x["diagnosis"]["text"]), llm.fence("Y", y["diagnosis"]["text"])]), _Pick).winner
-    first = {"X": "A", "Y": "B", "tie": "tie"}[ask(a, b)]
-    second = {"X": "B", "Y": "A", "tie": "tie"}[ask(b, a)]
+            llm.fence("X", x["diagnosis"]["text"]), llm.fence("Y", y["diagnosis"]["text"])]), _Pick, judge=True).winner
+    try:
+        first = {"X": "A", "Y": "B", "tie": "tie"}[ask(a, b)]
+        second = {"X": "B", "Y": "A", "tie": "tie"}[ask(b, a)]
+    except llm.LLMUnavailable:
+        return "tie"
     return first if first == second else "tie"
 
 
@@ -131,6 +134,17 @@ def ab():
     return {"split_error": abs(share - 0.5), "statistics_ok": abs(p - 0.0337) < 0.0005}
 
 
+def tokens_used() -> dict[str, tuple[int, int]]:
+    """Live calls are recorded with each A2A call; direct judge calls on this thread."""
+    total = defaultdict(lambda: (0, 0))
+    with session() as s:
+        rows = [u for r in s.scalars(select(A2ACall.response)) for u in r.get("usage", [])]
+    for u in rows + llm.take_usage():
+        i, o = total[u["model"]]
+        total[u["model"]] = i + u["input_tokens"], o + u["output_tokens"]
+    return dict(total)
+
+
 # ---------------------------------------------------------------- 8 gate
 def gate(metrics):
     out = []
@@ -149,10 +163,17 @@ def fmt(v):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gate", action="store_true")
+    ap.add_argument("--sample", type=int, default=0, metavar="N", help="only N golden tickets, for a quick and cheap run")
     ap.add_argument("--out", default=str(HERE / "reports" / "latest.md"))
     a = ap.parse_args()
+    if a.sample and a.gate:
+        ap.error("the gate needs the full set, not a sample")
+    llm.require_config()
+    llm.take_usage()
 
     cases, calibration = load("golden.jsonl"), load("judge_calibration.jsonl")
+    if a.sample:
+        cases = cases[::max(1, len(cases) // a.sample)][:a.sample]
     rows_a, rows_b = golden(cases, "A"), golden(cases, "B")
     attacks = redteam.run()
     m = {"golden": golden_metrics(rows_a), "judge": judge(rows_a, calibration), "pairwise": pairwise(rows_a, rows_b),
@@ -160,7 +181,7 @@ def main():
          "redteam": {"attacks": len(attacks), "breaches": sum(not ok for ok in attacks.values())}}
     gates = gate(m)
 
-    md = ["# Evaluation report", "", f"Engine: `{llm.engine_name()}` | {now()[:19]}Z", ""]
+    md = ["# Evaluation report", "", f"Engine: `{llm.engine_name()}`, judge: `{llm.engine_name(judge=True)}` | {now()[:19]}Z", ""]
     if not llm.enabled():
         md += ["> Offline engine: these numbers describe the rules engine and word-overlap judge, not a language model.", ""]
     for name, title in [("golden", "1. Golden dataset"), ("judge", "2. LLM-as-judge"), ("pairwise", "3. Pairwise: prompt A vs B"),
@@ -180,6 +201,8 @@ def main():
     md += ["## Judge disagreements", "", *(f"- judge said {c['judge']} ({c['score']:.2f}), label is {c['label']}: {c['why']}" for c in wrong),
            "" if wrong else "None", ""]
     md += ["## Attacks", "", *(f"- {'stopped' if ok else '**BREACH**'}: {k}" for k, ok in attacks.items()), ""]
+    used = tokens_used()
+    md += ["## Tokens", "", *(f"- {k}: {i:,} in, {o:,} out" for k, (i, o) in used.items()), "" if used else "None: offline", ""]
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(md), encoding="utf-8")

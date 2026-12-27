@@ -17,8 +17,44 @@ def cmd_init(a):
         print("Users already exist (use --reset-users for new passwords). Billing data was reset.")
 
 
+def _require_llm():
+    from . import llm
+    try:
+        llm.require_config()
+    except llm.NotConfigured as e:
+        sys.exit(str(e))
+
+
+def cmd_check(a):
+    """One tiny request per model, so key, credit and model access are known to work."""
+    from openai import OpenAIError
+    from pydantic import BaseModel
+    from . import llm
+    _require_llm()
+    if not llm.enabled():
+        sys.exit("LLM_PROVIDER=offline: nothing to check")
+
+    class Reply(BaseModel):
+        answer: str
+    failed = False
+    for label, call in [
+        (settings.openai_model, lambda: llm.ask("Reply ok.", "ping", Reply)),
+        (settings.openai_judge_model, lambda: llm.ask("Reply ok.", "ping", Reply, judge=True)),
+        (settings.openai_embedding_model, lambda: llm.embed(["ping"])),
+    ]:
+        try:
+            call()
+            print(f"  ok      {label}")
+        except llm.LLMUnavailable as e:
+            failed = True
+            cause = e.__cause__
+            print(f"  FAILED  {label}\n          {llm.describe(cause) if isinstance(cause, OpenAIError) else e}")
+    sys.exit(failed)
+
+
 def cmd_agent(a):
     import uvicorn
+    _require_llm()
     own = settings.remediation_database_url if a.name == "remediation" else settings.agent_database_url
     settings.database_url = own or settings.database_url  # before billops.db is imported
     from .a2a_server import build_app
@@ -33,6 +69,9 @@ def cmd_gateway(a):
 def cmd_up(a):
     """All eight processes in one terminal. Ctrl+C stops them."""
     import httpx
+    from . import llm
+    _require_llm()
+    print(f"Engine: {llm.engine_name()}")
     me = [sys.executable, "-m", "billops"]
     procs = [subprocess.Popen([*me, "agent", n]) for n in AGENT_PORTS]
     try:
@@ -107,6 +146,7 @@ def main():
         q.set_defaults(fn=fn)
         return q
     add("init", cmd_init, "create tables, demo users and billing data").add_argument("--reset-users", action="store_true")
+    add("check-openai", cmd_check, "test the OpenAI key and models")
     add("up", cmd_up, "start all agents and the gateway")
     add("agent", cmd_agent, "start one agent").add_argument("name", choices=list(AGENT_PORTS))
     add("gateway", cmd_gateway, "start only the gateway")

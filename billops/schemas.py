@@ -46,6 +46,7 @@ class Hit(BaseModel):
 
 class Knowledge(BaseModel):
     hits: list[Hit]
+    engine: str = ""  # embedding model, tfidf or tfidf-fallback
 
 
 class ImpactIn(BaseModel):
