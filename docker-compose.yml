@@ -1,0 +1,47 @@
+# docker compose up --build     then read the demo logins:
+# docker compose exec gateway cat /keys/private/demo_users.txt
+# Agents mount only the PUBLIC key, so no agent can mint an approval.
+x-env: &env
+  DATABASE_URL: postgresql+psycopg://billops:${POSTGRES_PASSWORD:?set it in .env}@db:5432/billops
+  AGENT_URL_TEMPLATE: http://{name}:{port}
+  AGENT_BIND_HOST: 0.0.0.0
+  LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+  OPENAI_JUDGE_MODEL: ${OPENAI_JUDGE_MODEL:-gpt-6.1-terra}
+  BILLOPS_ENV: ${BILLOPS_ENV:-dev}
+x-agent: &agent
+  build: .
+  environment: {<<: *env, SECRETS_DIR: /keys/public}
+  volumes: ["public-key:/keys/public:ro"]
+  depends_on: {init: {condition: service_completed_successfully}}
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_USER: billops, POSTGRES_DB: billops, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set it in .env}"}
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U billops"], interval: 3s, retries: 20}
+  init:
+    build: .
+    entrypoint: ["sh", "-c", "python -m billops init && cp /keys/private/gateway.pub /keys/public/"]
+    environment: {<<: *env, SECRETS_DIR: /keys/private}
+    volumes: ["private-key:/keys/private", "public-key:/keys/public"]
+    depends_on: {db: {condition: service_healthy}}
+  triage: {<<: *agent, command: [agent, triage]}
+  knowledge: {<<: *agent, command: [agent, knowledge]}
+  impact: {<<: *agent, command: [agent, impact]}
+  diagnosis: {<<: *agent, command: [agent, diagnosis]}
+  remediation: {<<: *agent, command: [agent, remediation]}
+  verification: {<<: *agent, command: [agent, verification]}
+  evaluator: {<<: *agent, command: [agent, evaluator]}
+  gateway:
+    build: .
+    command: [gateway]
+    environment: {<<: *env, SECRETS_DIR: /keys/private, GATEWAY_HOST: 0.0.0.0}
+    volumes: ["private-key:/keys/private"]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: [triage, knowledge, impact, diagnosis, remediation, verification, evaluator]
+    restart: unless-stopped
+volumes: {pg: {}, private-key: {}, public-key: {}}
