@@ -1,0 +1,10 @@
+.venv/
+v/
+__pycache__/
+*.pyc
+.env
+.secrets/
+data/
+.pytest_cache/
+evals/reports/*
+!evals/reports/baseline.md
