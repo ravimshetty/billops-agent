@@ -59,7 +59,13 @@ const SAMPLES=[['PBF map not found','ERROR [MED_DAILY_0417] PBF map not found fo
 ['Metafile not received','WARN [COLLECTOR] Metafile for seq 004812 not received from MSC-HYD-02 within SLA (45 min)'],
 ['Duplicate CDR spike','WARN [RATING] Duplicate CDR ratio 6.2% in batch RT_1014_07 (threshold 0.5%)'],
 ['Batch rated with old tariff','Batch RT_1018_03 used the old tariff rate from before the price change'],
-['ASN.1 decode error','ERROR [DECODER] ASN.1 decode failed at tag 9F 81 26: unknown field (switch firmware 21.3)']];
+['ASN.1 decode error','ERROR [DECODER] ASN.1 decode failed at tag 9F 81 26: unknown field (switch firmware 21.3)'],
+['Plan change not applied','PCR-330101 confirmed in CRM but the customer is still billed on the old plan'],
+['Payment not posted','PAY-20261101 settled at the gateway, account balance not updated'],
+['Credit note not applied','Credit note CN-004501 was issued but the balance has not changed'],
+['Bill run stalled','Bill run BR_202611_C05 stopped at 41,200 of 60,000 accounts'],
+['Old GST rate on draft invoices','Draft invoices in BR_202612_C10 use the old GST rate'],
+['Expired discount still active','Promotion DISC_DIWALI_20 has expired but is still applied to accounts']];
 
 function login(){const u=el('input',{autocomplete:'username',autocapitalize:'none'}),p=el('input',{type:'password',autocomplete:'current-password'});
   const f=el('form',{className:'card'},el('h1',{},'Log in'),field('Username',u),field('Password',p),

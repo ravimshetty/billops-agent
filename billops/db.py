@@ -194,7 +194,79 @@ class RatedCdr(Base):
     status: Mapped[str] = mapped_column(String(16), default="STAGED")  # or QUARANTINED
 
 
-BILLING_TABLES = [Tariff, PbfTemplate, PbfMap, MediationJob, SwitchFile, RatedCdr]
+class BillingAccount(Base):
+    """balance = charges - posted payments - applied credit notes, always."""
+    __tablename__ = "billing_accounts"
+    account_id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    product_id: Mapped[str] = mapped_column(String(40))
+    charges_paise: Mapped[int] = mapped_column(Integer)
+    balance_paise: Mapped[int] = mapped_column(Integer)
+
+
+class PlanChange(Base):
+    __tablename__ = "plan_changes"
+    change_id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(16))
+    new_product_id: Mapped[str] = mapped_column(String(40))
+    crm_status: Mapped[str] = mapped_column(String(16))  # CONFIRMED | CANCELLED
+    billing_status: Mapped[str] = mapped_column(String(16))  # PENDING | APPLIED
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+    payment_id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(16))
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    gateway_status: Mapped[str] = mapped_column(String(16))  # SETTLED | FAILED
+    posted: Mapped[bool] = mapped_column(Boolean)
+
+
+class CreditNote(Base):
+    __tablename__ = "credit_notes"
+    note_id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(16))
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))  # DRAFT | ISSUED
+    applied: Mapped[bool] = mapped_column(Boolean)
+
+
+class BillRun(Base):
+    __tablename__ = "bill_runs"
+    run_id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    status: Mapped[str] = mapped_column(String(16))  # STALLED | QUEUED | DONE
+    accounts_done: Mapped[int] = mapped_column(Integer)
+    accounts_total: Mapped[int] = mapped_column(Integer)
+
+
+class TaxRate(Base):
+    __tablename__ = "tax_rates"
+    tax_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    rate_bp: Mapped[int] = mapped_column(Integer)  # basis points: 1800 = 18%
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    invoice_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(16), index=True)
+    account_id: Mapped[str] = mapped_column(String(16))
+    subtotal_paise: Mapped[int] = mapped_column(Integer)
+    tax_code: Mapped[str] = mapped_column(String(12))
+    tax_bp: Mapped[int] = mapped_column(Integer)
+    tax_paise: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(12))  # DRAFT | ISSUED
+
+
+class AccountDiscount(Base):
+    __tablename__ = "account_discounts"
+    account_id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    discount_code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    percent: Mapped[int] = mapped_column(Integer)
+    valid_until: Mapped[str] = mapped_column(String(10))  # ISO date, inclusive
+    active: Mapped[bool] = mapped_column(Boolean)
+
+
+BILLING_TABLES = [Tariff, PbfTemplate, PbfMap, MediationJob, SwitchFile, RatedCdr, BillingAccount, PlanChange,
+                  Payment, CreditNote, BillRun, TaxRate, Invoice, AccountDiscount]
 
 
 # ------------------------------------------------------------------- engine

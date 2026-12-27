@@ -16,12 +16,21 @@ charges waits for a **person who proves who they are** with a password and an au
 ## High-level notes
 
 - **The LLM explains and chooses; it never writes SQL or decides to run anything.** It picks a runbook.
-  Code maps that to one of four pre-written, parameterised actions.
+  Code maps that to one of ten pre-written, parameterised actions.
 - **Routing is plain code.** Confidence 0.85 or more and low risk: automatic. 0.70 to 0.85, or any
   medium or high risk: a person. Below 0.70: an engineer takes over.
 - **An approval covers one exact plan.** If the data changes before it runs, the approval is void.
 - **It runs with no API key.** The default `offline` engine uses rules. Set `LLM_PROVIDER` to use a real model.
 - **Billing data and the switch are simulated.** No real customer data is included.
+
+## Incidents it handles
+
+| Area | Incident types |
+|---|---|
+| Mediation and rating | Missing PBF map, missing metafile, duplicate CDRs, wrong tariff rate, ASN.1 decode error |
+| Billing updates | Plan change not applied, payment not posted, credit note not applied, stalled bill run, outdated tax rate, expired discount |
+
+Upgrading from an earlier copy? Run `python -m billops init` once to add the new tables. It also resets the sample billing data.
 
 ## Quick start (Windows, PowerShell)
 

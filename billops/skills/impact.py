@@ -1,6 +1,7 @@
 """Impact agent: read-only. Checks the ticket's claim against billing data and sizes it."""
 from sqlalchemy import distinct, func, select
 
+from ..billing_updates import facts_for
 from ..catalog import _dup_rows, _misrated
 from ..db import MediationJob, PbfMap, RatedCdr, SwitchFile, Tariff, session
 from ..schemas import Impact, ImpactIn
@@ -41,4 +42,8 @@ def run(q: ImpactIn) -> Impact:
             return Impact(corroborated=bool(ids), cdrs=len(ids), subscribers=subs, facts=[
                 f"Batch {b} has {len(ids)} {what} out of {total:,} staged rows ({len(ids) / total:.1%}).",
                 f"{subs} subscribers are affected."])
+        checked = facts_for(s, q.code, e)
+        if checked:
+            ok, facts, accounts = checked
+            return Impact(corroborated=ok, facts=facts, subscribers=accounts)
     return Impact(corroborated=None, facts=["The ticket names no object that can be checked in the billing database."])

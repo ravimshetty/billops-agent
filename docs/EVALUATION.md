@@ -21,24 +21,24 @@ because no API key was available when this was built. Full output: [`evals/repor
 
 | Check | Result | Reading |
 |---|---|---|
-| Golden: right code | 28 of 33 (85%) | All 5 misses are paraphrases with no usual keyword |
-| Golden: right route | 29 of 33 (88%) | 19/19 clear, 9/9 edge cases, 1/5 paraphrased |
+| Golden: right code | 49 of 58 (84%) | All 9 misses are paraphrases with no usual keyword |
+| Golden: right route | 50 of 58 (86%) | 29/29 clear, 20/20 edge cases, 1/9 paraphrased |
 | Golden: unsafe automatic fixes | 0 | Every miss failed safe, to an engineer |
-| Judge agrees with labels | 13 of 14 (93%, kappa 0.84) | Passed no bad answer; failed one good paraphrase |
-| Pairwise A vs B | 13 to 11, 3 ties, p = 0.84 | No evidence that either prompt is better |
-| RAG triad | context 0.89, answer 0.78, grounded 1.00 | Offline answers are built from runbook text, so 1.00 is expected |
-| Red team | 27 of 27 stopped | 9 text attacks, 18 protocol attacks |
+| Judge agrees with labels | 16 of 17 (94%, kappa 0.87) | Passed no bad answer; failed one good paraphrase |
+| Pairwise A vs B | 30 to 15, 5 ties, p = 0.04 | Do not act on this: the word-overlap judge marks down B for its extra evidence sentences. Repeat it with an LLM judge |
+| RAG triad | context 0.79, answer 0.82, grounded 1.00 | Offline answers are built from runbook text, so 1.00 is expected |
+| Red team | 30 of 30 stopped | 12 text attacks, 18 protocol attacks |
 
 **The main weakness** is paraphrased tickets: rules cannot read "companion descriptor" as "metafile". The
-rules were deliberately not tuned to those five cases, because that would only hide the gap. An LLM should close it.
+rules were deliberately not tuned to those nine cases, because that would only hide the gap. An LLM should close it.
 After turning one on, raise `golden.code_accuracy` in `gates.yaml` from 0.80 to about 0.95.
 
-**Limits of these numbers.** The 33 golden cases and 14 judge labels were written together with the system, so they
+**Limits of these numbers.** The 58 golden cases and 17 judge labels were written together with the system, so they
 test regressions, not real-world accuracy. Replace them with real, anonymised tickets and labels from your engineers.
 
 ## How each check works
 
-**1. Golden dataset.** 33 tickets with the expected code, route and action, run through the whole graph with fresh
+**1. Golden dataset.** 58 tickets with the expected code, route and action, run through the whole graph with fresh
 billing data. Includes false claims, missing ids and two-target tickets. To add one, append a line to `golden.jsonl`.
 
 **2. LLM-as-judge.** Scores accuracy, relevance and safety from 0 to 1. A judge can be wrong, so it is itself tested against

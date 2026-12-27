@@ -4,7 +4,9 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 Code = Literal["PBF_MAP_NOT_FOUND", "METAFILE_NOT_RECEIVED", "DUPLICATE_CDR_SPIKE",
-               "TARIFF_RATE_MISMATCH", "ASN1_DECODE_ERROR", "OTHER"]
+               "TARIFF_RATE_MISMATCH", "ASN1_DECODE_ERROR",
+               "PLAN_CHANGE_NOT_APPLIED", "PAYMENT_NOT_POSTED", "CREDIT_NOTE_NOT_APPLIED",
+               "BILL_RUN_STALLED", "TAX_RATE_OUTDATED", "EXPIRED_DISCOUNT_ACTIVE", "OTHER"]
 Unit = Field(ge=0, le=1)
 
 

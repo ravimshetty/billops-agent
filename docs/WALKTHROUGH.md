@@ -5,8 +5,9 @@ Each step says what you do, what happens inside, and which code does it. Set up 
 
 ## Step 1. Create the data: `python -m billops init`
 
-`seed.py` creates a signing key pair in `.secrets`, all tables, 6 runbooks and 4 users with random passwords, then loads billing
-data that is broken on purpose: 4 failed mediation jobs, 4 files on hold, 2 batches with duplicates and 2 with wrong rates.
+`seed.py` creates a signing key pair in `.secrets`, all tables, 12 runbooks and 4 users with random passwords, then loads billing
+data that is broken on purpose: 4 failed mediation jobs, 4 files on hold, 2 batches with duplicates and 2 with wrong rates, plus
+unposted payments, a lost plan change, stalled bill runs, old-tax invoices and expired discounts.
 
 | User | Role | Can |
 |---|---|---|
@@ -58,6 +59,24 @@ try to approve it.
 ## Step 5. Two people: *Batch rated with old tariff*
 
 Re-rating is high risk. After `vikram` approves, the page says one more approver is needed. It runs only when `meera` approves too.
+
+## Billing-update incidents
+
+These cover a change that happened in one system but never reached billing. All six are in the **Sample** list.
+
+| Sample | Impact agent checks | Fix, after approval | Verification checks | Try this to see it refuse |
+|---|---|---|---|---|
+| Plan change not applied | Confirmed in the CRM, pending in billing? | Account moves to the new plan | Account and request agree | `PCR-330103` (cancelled) |
+| Payment not posted | Settled at the gateway, not posted? | Balance falls by the payment | Balance = charges - payments - credits | `PAY-20261103` (failed) |
+| Credit note not applied | Issued, not applied? | Balance falls by the credit | Same balance check | `CN-004502` (draft) |
+| Bill run stalled | Run is stalled, how many accounts left? | Runs by itself: re-queued from its checkpoint | Run is queued | `BR_202611_C15` (finished) |
+| Old GST rate on draft invoices | Draft and issued invoices with the old rate | Two approvers: tax recalculated on 21 drafts | Tax on every draft recomputed | `BR_202612_C20` (correct) |
+| Expired discount still active | Accounts past the end date | Discount ended on 18 accounts | None left | `DISC_WELCOME_10` (still valid) |
+
+**The same payment reported twice:** approve both tickets. The first posts the payment. The second is refused, because the
+balance changed after its plan was made, so the customer is never credited twice.
+
+Plan changes are not prorated, and the 3 already issued invoices are reported but not edited: they need credit or debit notes.
 
 ## Step 6. The system does not know: *ASN.1 decode error*
 

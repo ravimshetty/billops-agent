@@ -7,63 +7,11 @@ parameterised by SQLAlchemy. Each action offers:
   apply(s, params)   -> str       the change, inside the caller's transaction
   verify(s, params)  -> (ok, str) independent check afterwards
 """
-import hashlib
-import json
-import re
-from collections.abc import Callable
-from dataclasses import dataclass, field
-
 from sqlalchemy import func, select, update
 
+from .action_types import APPROVALS_BY_RISK, PATTERNS, Action, PreconditionFailed, Preview, check_params  # noqa: F401
+from .billing_updates import BILLING_UPDATE_ACTIONS
 from .db import MediationJob, PbfMap, PbfTemplate, RatedCdr, SwitchFile, Tariff
-
-PATTERNS = {
-    "product_id": r"TP_[A-Z0-9]+(?:_[A-Z0-9]+){1,4}",
-    "job_id": r"MED_[A-Z]+_\d{4}",
-    "node": r"MSC-[A-Z]{3}-\d{2}",
-    "seq": r"\d{6}",
-    "batch_id": r"RT_\d{4}_\d{2}",
-}
-
-
-class PreconditionFailed(Exception):
-    """The billing data does not support running this action."""
-
-
-@dataclass
-class Preview:
-    affected_rows: int
-    summary: str
-    before: list = field(default_factory=list)  # before-image of rows to change
-
-    @property
-    def digest(self) -> str:
-        return hashlib.sha256(json.dumps(self.before, sort_keys=True).encode()).hexdigest()
-
-
-@dataclass(frozen=True)
-class Action:
-    key: str
-    title: str
-    risk: str  # low | medium | high
-    params: tuple[str, ...]
-    preview: Callable
-    apply: Callable
-    verify: Callable
-    sql: str  # shown to approvers; documentation of what apply() does
-
-
-APPROVALS_BY_RISK = {"low": 0, "medium": 1, "high": 2}
-
-
-def check_params(action: Action, params: dict) -> dict:
-    if set(params) != set(action.params):
-        raise PreconditionFailed(f"{action.key} needs exactly {list(action.params)}")
-    for k, v in params.items():
-        if not isinstance(v, str) or not re.fullmatch(PATTERNS[k], v):
-            raise PreconditionFailed(f"parameter {k} is malformed")
-    return params
-
 
 # ------------------------------------------------------ 1. missing PBF map
 def _pbf_preview(s, p):
@@ -206,4 +154,5 @@ ACTIONS = {a.key: a for a in [
            "  charge_paise = c.minutes * t.rate_paise FROM tariffs t\n"
            "  WHERE t.product_id = c.product_id AND c.batch_id = :batch_id\n"
            "  AND c.status = 'STAGED' AND c.rate_paise <> t.rate_paise;"),
+    *BILLING_UPDATE_ACTIONS,
 ]}

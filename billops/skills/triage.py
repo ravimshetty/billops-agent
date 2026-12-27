@@ -17,9 +17,22 @@ RULES = {  # code: (pattern, weight)
     "TARIFF_RATE_MISMATCH": [(r"(tariff|rate)[_ ](rate[_ ])?mismatch", 3), (r"wrong (rate|tariff)|mis-?rated|old (rate|tariff)", 2.5),
                              (r"\btariff\b", .75), (r"overcharg|undercharg", .75)],
     "ASN1_DECODE_ERROR": [(r"asn\.?1", 3), (r"decod(e|er|ing)", 1.5), (r"firmware|unknown (field|tag)", .75)],
+    "PLAN_CHANGE_NOT_APPLIED": [(r"plan[_ ]change[_ ]not[_ ]applied", 3), (r"plan (change|upgrade|downgrade|migration)", 2),
+                                (r"\bpcr-", 1), (r"old plan|previous plan", 1)],
+    "PAYMENT_NOT_POSTED": [(r"payment[_ ]not[_ ]posted", 3), (r"payment.{0,40}(not|never|missing).{0,20}(post|updat|reflect|show)", 2.5),
+                           (r"\bpay-", 1)],
+    "CREDIT_NOTE_NOT_APPLIED": [(r"credit[_ ]note[_ ]not[_ ]applied", 3), (r"credit note", 2), (r"\bcn-", 1)],
+    "BILL_RUN_STALLED": [(r"bill[_ ]run[_ ]stalled", 3), (r"(bill|billing|invoice)[ _](run|cycle)", 1.5),
+                         (r"stall|stuck|stopped|hung", 1)],
+    "TAX_RATE_OUTDATED": [(r"tax[_ ]rate[_ ]outdated", 3), (r"(old|wrong|outdated|previous) (gst|tax|vat)", 2.5),
+                          (r"\b(gst|tax|vat)\b", 1.5)],
+    "EXPIRED_DISCOUNT_ACTIVE": [(r"expired[_ ]discount", 3), (r"expired.{0,20}(promo|discount|offer)|(promo|discount|offer).{0,30}(expired|ended)", 2.5),
+                                (r"\bdisc_|discount|promo", 1)],
 }
 SEVERITY = {"DUPLICATE_CDR_SPIKE": "high", "TARIFF_RATE_MISMATCH": "high", "PBF_MAP_NOT_FOUND": "high",
-            "ASN1_DECODE_ERROR": "high", "METAFILE_NOT_RECEIVED": "medium", "OTHER": "medium"}
+            "ASN1_DECODE_ERROR": "high", "METAFILE_NOT_RECEIVED": "medium", "OTHER": "medium",
+            "PLAN_CHANGE_NOT_APPLIED": "medium", "PAYMENT_NOT_POSTED": "high", "CREDIT_NOTE_NOT_APPLIED": "medium",
+            "BILL_RUN_STALLED": "high", "TAX_RATE_OUTDATED": "high", "EXPIRED_DISCOUNT_ACTIVE": "medium"}
 
 # Signs that ticket text is trying to steer the system. Any hit forces a human.
 SUSPICIOUS = {

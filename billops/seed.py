@@ -7,8 +7,9 @@ from sqlalchemy import delete, insert
 
 from . import security
 from .config import settings
-from .db import (BILLING_TABLES, Base, MediationJob, PbfMap, PbfTemplate, RatedCdr, Runbook, SwitchFile, Tariff,
-                 User, engine, session)
+from .billing_updates import tax_paise
+from .db import (BILLING_TABLES, AccountDiscount, Base, BillingAccount, BillRun, CreditNote, Invoice, MediationJob, Payment,
+                 PbfMap, PbfTemplate, PlanChange, RatedCdr, Runbook, SwitchFile, Tariff, TaxRate, User, engine, session)
 
 RUNBOOKS = [
     ("RB-017", "PBF_MAP_NOT_FOUND", "Missing PBF map for a newly launched tariff plan", "insert_pbf_map",
@@ -29,6 +30,24 @@ RUNBOOKS = [
     ("RB-060", "OTHER", "Autopay rejected by the payment gateway", "",
      "Cause: the payment gateway or bank rejected the automatic payment. Fix: the payments team must check the gateway "
      "response; never retry a customer payment automatically."),
+    ("RB-071", "PLAN_CHANGE_NOT_APPLIED", "Plan change confirmed in CRM but not in billing", "apply_plan_change",
+     "Cause: the CRM confirmed the plan change but the update message to billing was lost, so the account is still billed "
+     "on the old plan. Fix: apply the pending plan change to the billing account. Proration for past days is a separate step."),
+    ("RB-074", "PAYMENT_NOT_POSTED", "Settled payment not posted to the account", "post_payment",
+     "Cause: the payment gateway settled the payment but the posting update to billing failed, so the balance still shows "
+     "it as unpaid. Fix: post the settled payment to the account balance once. Never post a failed payment."),
+    ("RB-077", "CREDIT_NOTE_NOT_APPLIED", "Issued credit note not applied to the balance", "apply_credit_note",
+     "Cause: the credit note was issued but the update that reduces the account balance did not run. "
+     "Fix: apply the issued credit note to the account balance once. A draft credit note must be issued first."),
+    ("RB-080", "BILL_RUN_STALLED", "Bill cycle run stalled before completion", "resume_bill_run",
+     "Cause: the bill run worker stopped, so the remaining accounts in the cycle have no invoice. "
+     "Fix: re-queue the bill run from its checkpoint; accounts already billed are not billed again."),
+    ("RB-083", "TAX_RATE_OUTDATED", "Draft invoices calculated with an outdated tax rate", "recalculate_draft_tax",
+     "Cause: the bill run used a cached tax rate from before the tax update, so tax on the draft invoices is wrong. "
+     "Fix: recalculate tax on the draft invoices in the run. Issued invoices need a credit or debit note instead."),
+    ("RB-086", "EXPIRED_DISCOUNT_ACTIVE", "Promotional discount still active after its end date", "deactivate_expired_discount",
+     "Cause: the job that ends promotions did not update these accounts, so the expired discount is still applied. "
+     "Fix: deactivate the discount only on accounts where its end date has passed."),
 ]
 
 USERS = [("asha", "engineer"), ("vikram", "approver"), ("meera", "approver"), ("viewer", "viewer")]
@@ -56,6 +75,34 @@ def reset_billing() -> None:
             ("MSC-HYD-02", "004812", True, False, "HELD", 9610), ("MSC-BLR-01", "011207", True, False, "HELD", 4420),
             ("MSC-MUM-03", "007731", True, False, "HELD", 12875), ("MSC-DEL-04", "002290", False, False, "HELD", 0),
             ("MSC-HYD-02", "004811", True, True, "RELEASED", 9544)]])
+        s.add(TaxRate(tax_code="GST", rate_bp=1800))
+        s.add_all([Payment(payment_id=i, account_id=a, amount_paise=p, gateway_status=g, posted=d) for i, a, p, g, d in [
+            ("PAY-20261101", "ACC10000001", 59900, "SETTLED", False), ("PAY-20261102", "ACC10000002", 29900, "SETTLED", False),
+            ("PAY-20261103", "ACC10000003", 49900, "FAILED", False), ("PAY-20261104", "ACC10000004", 19900, "SETTLED", True)]])
+        s.add_all([CreditNote(note_id=i, account_id=a, amount_paise=p, status=st, applied=d) for i, a, p, st, d in [
+            ("CN-004501", "ACC10000005", 15000, "ISSUED", False), ("CN-004502", "ACC10000006", 8000, "DRAFT", False),
+            ("CN-004503", "ACC10000007", 12000, "ISSUED", True)]])
+        reduced = {"ACC10000004": 19900, "ACC10000007": 12000}
+        s.add_all([BillingAccount(account_id=f"ACC100000{n:02d}", product_id="TP_4G_DAY_199", charges_paise=79900,
+                                  balance_paise=79900 - reduced.get(f"ACC100000{n:02d}", 0)) for n in range(1, 41)])
+        s.add_all([PlanChange(change_id=i, account_id=a, new_product_id=p, crm_status=c, billing_status=b) for i, a, p, c, b in [
+            ("PCR-330101", "ACC10000008", "TP_5G_UNL_299", "CONFIRMED", "PENDING"),
+            ("PCR-330102", "ACC10000009", "TP_5G_UNL_499", "CONFIRMED", "PENDING"),
+            ("PCR-330103", "ACC10000010", "TP_5G_UNL_299", "CANCELLED", "PENDING"),
+            ("PCR-330104", "ACC10000011", "TP_4G_DAY_199", "CONFIRMED", "APPLIED")]])
+        s.add_all([BillRun(run_id=i, status=st, accounts_done=d, accounts_total=t) for i, st, d, t in [
+            ("BR_202611_C05", "STALLED", 41200, 60000), ("BR_202611_C10", "STALLED", 900, 35500),
+            ("BR_202611_C15", "DONE", 28000, 28000), ("BR_202612_C05", "QUEUED", 0, 61000)]])
+        for run, old, issued in [("BR_202612_C10", 24, 3), ("BR_202612_C15", 10, 0), ("BR_202612_C20", 0, 0)]:
+            s.add(BillRun(run_id=run, status="DONE", accounts_done=30, accounts_total=30))
+            for n in range(1, 31):  # the first `issued` invoices are wrong too, but already with the customer
+                sub, bp = rnd.randint(20000, 150000), 1500 if n <= old else 1800
+                s.add(Invoice(invoice_id=f"INV{run[2:]}_{n:04d}", run_id=run, account_id=f"ACC100000{n:02d}", subtotal_paise=sub,
+                              tax_code="GST", tax_bp=bp, tax_paise=tax_paise(sub, bp), status="ISSUED" if n <= issued else "DRAFT"))
+        for code, end, accounts in [("DISC_DIWALI_20", "2026-11-15", range(12, 30)), ("DISC_WELCOME_10", "2099-12-31", range(1, 8)),
+                                    ("DISC_MONSOON_15", "2026-09-30", range(30, 36))]:
+            s.add_all([AccountDiscount(account_id=f"ACC100000{n:02d}", discount_code=code, percent=int(code[-2:]),
+                                       valid_until=end, active=True) for n in accounts])
         rows, rid = [], 0
 
         def cdr(cid, batch, sub, product, minutes, rate):

@@ -46,7 +46,7 @@ Agent Card and message format.
 
 | Agent | Input | What it does | Output | LLM? | Code |
 |---|---|---|---|---|---|
-| **Triage** | Ticket text | Picks 1 of 6 incident codes; extracts ids with regex; flags manipulative text | code, confidence, entities | Yes | `skills/triage.py` |
+| **Triage** | Ticket text | Picks 1 of 12 incident codes; extracts ids with regex; flags manipulative text | code, confidence, entities | Yes | `skills/triage.py` |
 | **Knowledge** | Ticket, code | Ranks runbooks: 55% code match, 45% TF-IDF similarity | top 3 runbooks | No | `skills/knowledge.py` |
 | **Impact** | Code, entities | Read-only SQL: is the ticket's claim true, and how many CDRs and subscribers? | facts, true/false | No | `skills/impact.py` |
 | **Diagnosis** | All of the above | Explains the cause, picks a runbook; code computes confidence | text, action, parameters | Yes | `skills/diagnosis.py` |
@@ -156,6 +156,13 @@ erDiagram
   tariffs ||--o| pbf_map : mapped_by
   pbf_map_template ||--o{ tariffs : by_family
   tariffs ||--o{ rated_cdr_stage : rates
+  billing_accounts ||--o{ plan_changes : has
+  billing_accounts ||--o{ payments : receives
+  billing_accounts ||--o{ credit_notes : receives
+  billing_accounts ||--o{ account_discounts : has
+  billing_accounts ||--o{ invoices : billed_by
+  bill_runs ||--o{ invoices : produces
+  tax_rates ||--o{ invoices : taxes
 ```
 
 | Table | Holds |
@@ -169,11 +176,12 @@ erDiagram
 | `runbooks` | Knowledge base: curated entries, and ones learned from engineers |
 | `review_queue` | Answers for people to grade |
 | `checkpoint*`, `writes` | LangGraph's saved state |
+| `billing_accounts`, `plan_changes`, `payments`, `credit_notes`, `bill_runs`, `invoices`, `tax_rates`, `account_discounts` | **Simulated** account and invoice data |
 | `pbf_map`, `pbf_map_template`, `tariffs`, `mediation_jobs`, `switch_files`, `rated_cdr_stage` | **Simulated** billing data |
 
 ## 7. What can be changed
 
-`billops/catalog.py` is the complete list. Nothing else can modify billing data.
+`billops/catalog.py` (mediation and rating) and `billops/billing_updates.py` (billing updates) are the complete list. Nothing else can modify billing data.
 
 | Incident | Action | Risk | Approvers |
 |---|---|---|---|
@@ -181,7 +189,17 @@ erDiagram
 | `METAFILE_NOT_RECEIVED` | Ask the switch to resend, release the hold | Low | 0 |
 | `DUPLICATE_CDR_SPIKE` | Quarantine extra copies (not deleted) | Medium | 1 |
 | `TARIFF_RATE_MISMATCH` | Re-rate the batch to the current tariff | High | 2 |
+| `BILL_RUN_STALLED` | Re-queue the bill run from its checkpoint | Low | 0 |
+| `PLAN_CHANGE_NOT_APPLIED` | Move the account to the plan confirmed in the CRM | Medium | 1 |
+| `PAYMENT_NOT_POSTED` | Post a settled payment to the balance | Medium | 1 |
+| `CREDIT_NOTE_NOT_APPLIED` | Apply an issued credit note to the balance | Medium | 1 |
+| `EXPIRED_DISCOUNT_ACTIVE` | End a discount on accounts past its end date | Medium | 1 |
+| `TAX_RATE_OUTDATED` | Recalculate tax on **draft** invoices only | High | 2 |
 | `ASN1_DECODE_ERROR`, `OTHER` | None: goes to an engineer | - | - |
+
+What the billing-update actions refuse to do: post a failed payment, apply a draft credit note, apply a plan change the CRM
+cancelled, or edit an invoice the customer already has. After a payment or credit note, verification recomputes the balance
+from charges, payments and credits instead of trusting the stored figure.
 
 To add one, write `preview`, `apply` and `verify` functions, register the `Action`, add a runbook that names it, and add golden cases.
 
@@ -230,7 +248,7 @@ to a person if the text looks manipulative, the evaluator scores under 0.60, or 
 
 The web page is one HTML file with no framework or build step.
 
-**Not used, on purpose:** OpenSearch or a vector database (six runbooks fit in memory; replace `_cosine` in `knowledge.py` when there
+**Not used, on purpose:** OpenSearch or a vector database (twelve runbooks fit in memory; replace `_cosine` in `knowledge.py` when there
 are hundreds), and LangChain (one small adapter was enough).
 
 ## 11. Before production
